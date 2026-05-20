@@ -1,0 +1,110 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: modaco
+      POSTGRES_USER: modaco
+      POSTGRES_PASSWORD: modaco
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U modaco -d modaco"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  localstack:
+    image: localstack/localstack:3
+    environment:
+      SERVICES: s3,sqs
+      DEFAULT_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      DEBUG: 0
+      PERSISTENCE: 0
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./scripts/localstack-init.sh:/etc/localstack/init/ready.d/init.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://modaco:modaco@postgres:5432/modaco
+      REDIS_URL: redis://redis:6379
+      AWS_ENDPOINT_URL: http://localstack:4566
+      S3_EVENT_QUEUE_URL: http://localstack:4566/000000000000/s3-events
+      CHUNK_QUEUE_URL: http://localstack:4566/000000000000/chunk-queue
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ingestion-splitter:
+    build:
+      context: .
+      dockerfile: packages/ingestion/Dockerfile
+    command: ["node", "packages/ingestion/dist/local/run-splitter.js"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://modaco:modaco@postgres:5432/modaco
+      REDIS_URL: redis://redis:6379
+      AWS_ENDPOINT_URL: http://localstack:4566
+      S3_EVENT_QUEUE_URL: http://localstack:4566/000000000000/s3-events
+      CHUNK_QUEUE_URL: http://localstack:4566/000000000000/chunk-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  ingestion-worker:
+    build:
+      context: .
+      dockerfile: packages/ingestion/Dockerfile
+    command: ["node", "packages/ingestion/dist/local/run-worker.js"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://modaco:modaco@postgres:5432/modaco
+      REDIS_URL: redis://redis:6379
+      AWS_ENDPOINT_URL: http://localstack:4566
+      S3_EVENT_QUEUE_URL: http://localstack:4566/000000000000/s3-events
+      CHUNK_QUEUE_URL: http://localstack:4566/000000000000/chunk-queue
+    # docker-compose v1 ignores `deploy.replicas` (Swarm-only). Use:
+    #   docker-compose up -d --scale ingestion-worker=4
+    # On docker compose v2 (plugin) `deploy.replicas` works in standalone mode.
+    deploy:
+      replicas: 4
+    depends_on:
+      localstack:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,32 @@
+{
+  "name": "@modaco/ingestion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev:splitter": "tsx watch src/local/run-splitter.ts",
+    "dev:worker": "tsx watch src/local/run-worker.ts",
+    "test": "vitest run --exclude '**/*.integration.test.ts'",
+    "test:integration": "vitest run integration.test --passWithNoTests"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.621.0",
+    "@aws-sdk/client-sqs": "^3.621.0",
+    "@modaco/shared": "workspace:*",
+    "csv-parse": "^5.5.6",
+    "drizzle-orm": "^0.33.0"
+  },
+  "devDependencies": {
+    "@testcontainers/localstack": "^10.13.0",
+    "@testcontainers/postgresql": "^10.13.0",
+    "@types/aws-lambda": "^8.10.143",
+    "@types/node": "^20.14.10",
+    "testcontainers": "^10.13.0",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.3",
+    "vitest": "^2.0.3"
+  }
+}
